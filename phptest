@@ -1,2 +1,0 @@
-#!/bin/sh
-USE_ZEND_ALLOC=0 `pwd`/sapi/cli/php $@

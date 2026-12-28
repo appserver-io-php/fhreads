@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 280" role="img" aria-labelledby="t d">
+<title id="t">Start and join a thread</title>
+<desc id="d">Microseconds: fhreads 6.8, pmmpthread 121, parallel 139, Swoole 159.</desc>
+<style>text{font-family:system-ui,-apple-system,"Segoe UI",sans-serif;fill:#191919}.n{font-size:16px}.v{font-size:17px;font-weight:600}.s{font-size:15px;fill:#666666}</style>
+<rect width="880" height="280" rx="12" fill="#ffffff"/>
+<text x="24" y="36" font-size="20" font-weight="600">A thread costs next to nothing</text>
+<text class="s" x="24" y="62">Microseconds to start and join a thread, less is better</text>
+<text x="132" y="108" text-anchor="end" class="n">fhreads</text><path d="M148 92h19.9a4 4 0 0 1 4 4v14a4 4 0 0 1-4 4h-19.9z" fill="#257de0"/><text x="181.9" y="109" class="v">6.8</text><text x="132" y="150" text-anchor="end" class="n">pmmpthread</text><path d="M148 134h422.2a4 4 0 0 1 4 4v14a4 4 0 0 1-4 4h-422.2z" fill="#c2c2c2"/><text x="584.2" y="151" class="v">121</text><text x="132" y="192" text-anchor="end" class="n">parallel</text><path d="M148 176h485.6a4 4 0 0 1 4 4v14a4 4 0 0 1-4 4h-485.6z" fill="#c2c2c2"/><text x="647.6" y="193" class="v">139</text><text x="132" y="234" text-anchor="end" class="n">Swoole</text><path d="M148 218h556.0a4 4 0 0 1 4 4v14a4 4 0 0 1-4 4h-556.0z" fill="#c2c2c2"/><text x="718.0" y="235" class="v">159</text><path d="M148 84V252" stroke="#c2c2c2"/>
+</svg>
