@@ -142,7 +142,7 @@ pthreads has `synchronized()`, `wait()` and `notify()`. They are here, and they 
 | What it is | hands values from thread to thread | a number that all threads can change |
 | Methods | `put()`, `take()`, `close()` | `get()`, `set()`, `add()`, `compareAndSet()` |
 | Instead of | a `Threaded` with `wait()` and `notify()` | `synchronized()` around `$n++` |
-| How much faster | twice to seven times | about three times |
+| How much faster | twice to six times | four to five times |
 
 The counter from above needs no lock then:
 
@@ -154,24 +154,27 @@ $counter->add(); // from any thread
 ## Performance
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/images/start-dark.svg">
-  <img alt="Start and join a thread, microseconds: fhreads 6.8, pmmpthread 121, parallel 139, Swoole 159" src="docs/images/start-light.svg">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/scaling-dark.svg">
+  <img alt="Speed of a computation compared with the same code without threads: 1.0 with one thread, 2.0 with two, 4.0 with four, 7.9 with eight" src="docs/images/scaling-light.svg">
 </picture>
 
-| | fhreads | with `Queue`/`Atomic` | pmmpthread | parallel | Swoole |
-|---|---:|---:|---:|---:|---:|
-| read a member | **9.7 ns** | | 34 ns | 28 ns | 19 ns |
-| read an array of 100 elements, 8 threads | **549 M/s** | | 6.5 M/s | – | 2.7 M/s |
-| start and join a thread | **6.8 µs** | | 121 µs | 139 µs | 159 µs |
-| element from thread to thread | 307 ns | **41 ns** | 672 ns | 171 ns | 190 ns |
-| jobs, 4 producers and 4 consumers | 1.3 M/s | **2.6 M/s** | 0.27 M/s | 0.41 M/s | 0.54 M/s |
-| request and response between two threads | 0.64 µs | **0.39 µs** | 6.2 µs | 4.8 µs | 5.8 µs |
-| shared counter, 1 thread | 14.7 M/s | 40 M/s | 5.9 M/s | 6.6 M/s | **48 M/s** |
-| tasks for one worker | 1.6 M/s | | 0.14 M/s | 2.3 M/s | **2.9 M/s** |
+What it costs to share something:
 
-Apple Silicon with 16 cores, OPcache without JIT, median of three runs. fhreads and parallel ran with PHP 8.6, pmmpthread and Swoole with
-PHP 8.5, because they do not support 8.6 yet. In the last two rows others are faster, and that is in the table too.
-[docs/performance.md](docs/performance.md) says how to measure it yourself.
+| | `Threaded` | `Queue` or `Atomic` | ordinary object, no threads |
+|---|---:|---:|---:|
+| read a member | 10 ns |  | 4.4 ns |
+| write a member | 12 ns |  | 4.2 ns |
+| read an element of an array in a member | 14 ns |  | 8.5 ns |
+| shared counter, 1 thread | 10 M/s | 40 M/s |  |
+| shared counter, 8 threads together | 4 M/s | 21 M/s |  |
+| number from thread to thread | 290 ns | 46 ns |  |
+| jobs of 1 KB, 4 producers and 4 consumers | 1.2 M/s | 2.7 M/s |  |
+| request to another thread and answer | 0.7 µs | 0.4 µs |  |
+
+Starting and joining a thread takes **7 µs**, because fhreads keeps finished threads and uses them again. A new one takes 100 µs.
+
+Apple M3 Max, PHP 8.6.1, OPcache without JIT, median of five runs. [docs/performance.md](docs/performance.md) explains the numbers and
+says how to measure your own computer.
 
 ## Installation
 
@@ -215,7 +218,6 @@ If you use Composer, write `(require 'vendor/autoload.php')->register();` in `ru
 ```sh
 tools/dev.sh debug --all        # build and test: plain, OPcache, JIT
 tools/linux/test.sh             # address and thread sanitizer in Docker
-bench/rivals.sh                 # build parallel and Swoole to compare with
 bench/run.sh                    # benchmarks, only meaningful on a quiet machine
 ```
 

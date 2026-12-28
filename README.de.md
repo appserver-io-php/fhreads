@@ -166,19 +166,22 @@ Zusammen mit den geerbten Methoden:
 
 ## Leistung
 
-Apple Silicon mit 16 Kernen, OPcache ohne JIT, Median aus drei Läufen vom 28.12.2026. fhreads und parallel 1.2.16 unter PHP 8.6,
-pmmpthread und Swoole 6.3.3 unter PHP 8.5, weil sie 8.6 noch nicht unterstützen.
+Apple M3 Max mit 16 Kernen, PHP 8.6.1, OPcache ohne JIT, Median aus fünf Läufen vom 28.12.2026.
 
-| | fhreads | mit `Queue`/`Atomic` | pmmpthread | parallel | Swoole |
-|---|---:|---:|---:|---:|---:|
-| Member lesen | 9,7 ns | | 34 ns | 28 ns | 19 ns |
-| Array mit 100 Elementen lesen, 8 Threads | 549 M/s | | 6,5 M/s | – | 2,7 M/s |
-| Thread starten und beenden | 6,8 µs | | 121 µs | 139 µs | 159 µs |
-| Element von Thread zu Thread | 307 ns | 41 ns | 672 ns | 171 ns | 190 ns |
-| Aufträge, 4 Erzeuger und 4 Verbraucher | 1,3 M/s | 2,6 M/s | 0,27 M/s | 0,41 M/s | 0,54 M/s |
-| Anfrage und Antwort zwischen zwei Threads | 0,64 µs | 0,39 µs | 6,2 µs | 4,8 µs | 5,8 µs |
-| gemeinsamer Zähler, 1 Thread | 14,7 M/s | 40 M/s | 5,9 M/s | 6,6 M/s | 48 M/s |
-| Aufgaben an einen Worker | 1,6 M/s | | 0,14 M/s | 2,3 M/s | 2,9 M/s |
+Eine Berechnung ohne gemeinsame Daten läuft mit 2, 4 und 8 Threads 2,0-, 4,0- und 7,9-mal so schnell wie ohne Threads. Teilen kostet:
+
+| | `Threaded` | `Queue` oder `Atomic` | normales Objekt, ohne Threads |
+|---|---:|---:|---:|
+| Member lesen | 10 ns |  | 4,4 ns |
+| Member schreiben | 12 ns |  | 4,2 ns |
+| Element eines Arrays in einem Member lesen | 14 ns |  | 8,5 ns |
+| gemeinsamer Zähler, 1 Thread | 10 M/s | 40 M/s |  |
+| gemeinsamer Zähler, 8 Threads zusammen | 4 M/s | 21 M/s |  |
+| Zahl von Thread zu Thread | 290 ns | 46 ns |  |
+| Aufträge mit 1 KB, 4 Erzeuger und 4 Verbraucher | 1,2 M/s | 2,7 M/s |  |
+| Anfrage an einen anderen Thread und Antwort | 0,7 µs | 0,4 µs |  |
+
+Einen Thread zu starten und zu beenden dauert 7 µs, weil fhreads beendete Threads aufhebt und wiederverwendet. Ein neuer kostet 100 µs.
 
 Alle Messungen: `bench/run.sh`.
 

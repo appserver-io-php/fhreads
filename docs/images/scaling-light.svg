@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 280" role="img" aria-labelledby="t d">
+<title id="t">Eight threads do the work of eight</title>
+<desc id="d">Speed compared with the same code without threads: 1.0 with one thread, 2.0 with two, 4.0 with four, 7.9 with eight.</desc>
+<style>text{font-family:system-ui,-apple-system,"Segoe UI",sans-serif;fill:#191919}.n{font-size:16px}.v{font-size:17px;font-weight:600}.s{font-size:15px;fill:#666666}</style>
+<rect width="880" height="280" rx="12" fill="#ffffff"/>
+<text x="24" y="36" font-size="20" font-weight="600">Eight threads do the work of eight</text>
+<text class="s" x="24" y="62">A computation, how many times as fast as the same code without threads</text>
+<text x="132" y="108" text-anchor="end" class="n">1 thread</text><path d="M148 92h64.6a4 4 0 0 1 4 4v14a4 4 0 0 1-4 4h-64.6z" fill="#257de0"/><text x="226.6" y="109" class="v">1.0</text><text x="132" y="150" text-anchor="end" class="n">2 threads</text><path d="M148 134h133.2a4 4 0 0 1 4 4v14a4 4 0 0 1-4 4h-133.2z" fill="#257de0"/><text x="295.2" y="151" class="v">2.0</text><text x="132" y="192" text-anchor="end" class="n">4 threads</text><path d="M148 176h274.6a4 4 0 0 1 4 4v14a4 4 0 0 1-4 4h-274.6z" fill="#257de0"/><text x="436.6" y="193" class="v">4.0</text><text x="132" y="234" text-anchor="end" class="n">8 threads</text><path d="M148 218h546.9a4 4 0 0 1 4 4v14a4 4 0 0 1-4 4h-546.9z" fill="#257de0"/><text x="708.9" y="235" class="v">7.9</text><path d="M148 84V252" stroke="#c2c2c2"/>
+</svg>
