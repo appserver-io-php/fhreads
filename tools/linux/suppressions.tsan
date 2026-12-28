@@ -1,0 +1,63 @@
+# Data races that PHP 8.6.1 ZTS has without fhreads. Every entry was seen with
+# the extension in dummy-ext/, which does nothing but run PHP requests in plain
+# pthreads. To see them all: tools/linux/test.sh tsan --engine-noise --ext tools/linux/dummy-ext
+#
+# TSan drops a report if ANY frame of either stack matches. Therefore: only
+# functions that never have user code or fhreads code below them, no general ones
+# (zend_hash_*, execute_ex, php_request_*), and nothing that is only seen with fhreads.
+
+# --- lazily initialised statics, every thread writes the same value
+
+# static "is executable memory available" flag
+race:^php_pcre2_jit_compile$
+# static page size
+race:^zend_fiber_get_page_size$
+# static ipv6_borked
+race:^php_network_getaddresses$
+
+# --- glibc: has internal locks which TSan does not see
+
+# glibc's own copy of the locale name. PHP restores the locale at request end.
+# (That setlocale() changes the locale of the whole process is a property of PHP.)
+race:^setlocale$
+# buffers inside gethostbyname_r()
+race:^gethostname_re$
+
+# --- OPcache shared memory: written under OPcache's lock, then published with a
+# --- plain store and read without a lock. The writers are named here, so that
+# --- readers all over the engine need no entry.
+
+# lookup, hit counters, timestamps; includes storing a new script
+race:^persistent_compile_file$
+# table of interned strings
+race:^accel_new_interned_string$
+race:^accel_find_interned_string$
+# cache of linked classes
+race:^zend_accel_inheritance_cache_add$
+race:^zend_accel_inheritance_cache_get$
+# opcache_get_status() and opcache_invalidate() against running scripts
+race:^zif_opcache_get_status$
+race:^zend_accel_invalidate$
+
+# --- JIT (runs with opcache.enable_cli=1 even if no code is compiled)
+
+# process-wide hot counters, reset by every request
+race:^zend_jit_activate$
+race:^zend_jit_deactivate$
+# trace table and op_array infos, written under the JIT lock, read without
+race:^zend_jit_compile_root_trace$
+race:^zend_jit_compile_side_trace$
+race:^zend_jit_trace$
+# These do have user code below them while a trace is recorded, so only accesses
+# they make themselves are ignored.
+race_top:^zend_jit_func_trace_helper$
+race_top:^zend_jit_ret_trace_helper$
+race_top:^zend_jit_trace_counter_helper$
+race_top:^zend_jit_trace_execute$
+race_top:^zend_jit_trace_hot_root$
+race_top:^zend_jit_trace_hot_side$
+race_top:^zend_jit_trace_exit$
+
+# --- fhreads: tests/features/mutex-between-threads.phpt unlocks a foreign mutex on
+# --- purpose. The mutex is PTHREAD_MUTEX_ERRORCHECK, which allows that and reports it.
+mutex:^zim_Mutex_unlock$

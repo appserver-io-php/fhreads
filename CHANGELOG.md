@@ -1,3 +1,15 @@
+# Version 1.0.0
+
+## Bugfixes
+
+* None
+
+## Features
+
+* New implementation for PHP 8.6 (ZTS) with the API of pthreads v2 and parts of v3, replaces the functions `fhread_*`
+* `Fhreads\Queue` and `Fhreads\Atomic` as faster alternatives to `synchronized()`, `wait()` and `notify()`
+* No patch of the engine is necessary
+
 # Version 0.1.0
 
 ## Bugfixes
