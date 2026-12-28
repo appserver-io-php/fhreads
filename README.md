@@ -44,7 +44,8 @@ class Painter extends Thread
         while (($line = $this->lines->take()) !== null) {
             $text = '';
             for ($x = 0; $x < 100; $x++) {
-                $text .= "\e[38;5;{$this->color($x, 2 * $line)};48;5;{$this->color($x, 2 * $line + 1)}m▀";
+                [$top, $bottom] = [$this->color($x, 2 * $line), $this->color($x, 2 * $line + 1)];
+                $text .= "\e[38;5;$top;48;5;{$bottom}m▀";
             }
             $this->picture[$line] = "$text\e[0m\n";
         }
@@ -56,7 +57,8 @@ class Painter extends Thread
         for ($n = 0; $n < 10000; $n++) {
             [$a, $b] = [$a * $a - $b * $b + $x / 36 - 2.1, 2 * $a * $b + $y / 36 - 1];
             if ($a * $a + $b * $b > 4) {
-                return [17, 18, 19, 20, 26, 32, 38, 44, 50, 86, 122, 158, 194, 230, 228, 222, 216, 210, 204, 198][$n % 20];
+                return [17, 18, 19, 20, 26, 32, 38, 44, 50, 86,
+                    122, 158, 194, 230, 228, 222, 216, 210, 204, 198][$n % 20];
             }
         }
         return 16;
