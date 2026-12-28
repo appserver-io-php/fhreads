@@ -1,7 +1,7 @@
 # fhreads – Fast Threads für PHP
 
 Echte Betriebssystem-Threads für PHP, mit der API von krakjoes pthreads (v2, ergänzt um v3).
-Reine Extension, kein Engine-Patch.
+Reine Extension, kein Engine-Patch. ([English](README.md), mit einer README, die man ausführen kann)
 
 ```php
 class Counter extends Threaded {

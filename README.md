@@ -1,7 +1,101 @@
-# fhreads – Fast Threads for PHP
+<?php ob_start(); ?>
 
-Real threads of the operating system for PHP, with the API of krakjoe's pthreads (v2, with additions of v3).
-A plain extension, no patch of the engine. ([Deutsch](README.de.md))
+![fhreads: real threads for PHP, without a patch of the engine](docs/images/banner.svg)
+
+![PHP 8.6 ZTS](https://img.shields.io/badge/PHP-8.6_ZTS-777BB4?logo=php&logoColor=white)
+![Engine patches: none](https://img.shields.io/badge/engine_patches-none-1f883d)
+![API: pthreads](https://img.shields.io/badge/API-pthreads-6a4ce2)
+![Linux and macOS](https://img.shields.io/badge/runs_on-Linux_and_macOS-444)
+[![PHP License](https://img.shields.io/badge/license-PHP_3.01-257de0)](LICENSE)
+
+**fhreads** are **f**ast t**hreads**: real threads of the operating system, that run PHP code at the same time and work with the same objects.
+A plain extension, with the API of krakjoe's pthreads and two shortcuts that pthreads never had.
+
+[Try it](#try-it) · [This README paints a picture](#this-readme-paints-a-picture) · [Share objects](#share-objects) ·
+[Queue and Atomic](#queue-and-atomic) · [Performance](#performance) · [Installation](#installation) · [Documentation](#documentation) ·
+[Deutsch](README.de.md)
+
+## Try it
+
+```sh
+docker build -t fhreads https://github.com/appserver-io-php/fhreads.git
+docker run --rm -t fhreads
+```
+
+This runs the file you are reading. It paints the picture below twice, first with one thread and then with eight, and tells you what the
+other seven were good for.
+
+## This README paints a picture
+
+![A terminal, in which eight threads paint the lines of a Mandelbrot set](docs/images/picture.svg)
+
+With fhreads installed, `php README.md` does the same. All of the code is here:
+
+```php
+<?php
+ob_end_clean(); // the text above
+
+class Painter extends Thread
+{
+    public function __construct(private Fhreads\Queue $lines, private Threaded $picture) {}
+
+    public function run(): void
+    {
+        while (($line = $this->lines->take()) !== null) {
+            $text = '';
+            for ($x = 0; $x < 100; $x++) {
+                $text .= "\e[38;5;{$this->color($x, 2 * $line)};48;5;{$this->color($x, 2 * $line + 1)}m▀";
+            }
+            $this->picture[$line] = "$text\e[0m\n";
+        }
+    }
+
+    private function color(int $x, int $y): int
+    {
+        $a = $b = 0.0;
+        for ($n = 0; $n < 10000; $n++) {
+            [$a, $b] = [$a * $a - $b * $b + $x / 36 - 2.1, 2 * $a * $b + $y / 36 - 1];
+            if ($a * $a + $b * $b > 4) {
+                return [17, 18, 19, 20, 26, 32, 38, 44, 50, 86, 122, 158, 194, 230, 228, 222, 216, 210, 204, 198][$n % 20];
+            }
+        }
+        return 16;
+    }
+}
+
+foreach ([1, $argv[1] ?? 8] as $threads) {
+    $start = hrtime(true);
+    $lines = new Fhreads\Queue;
+    $picture = new Threaded;
+    $painters = [];
+    for ($i = 0; $i < $threads; $i++) {
+        $painters[$i] = new Painter($lines, $picture);
+        $painters[$i]->start();
+    }
+    for ($line = 0; $line < 36; $line++) {
+        $lines->put($line);
+    }
+    $lines->close(); // the painters finish what is left, and end
+    foreach ($painters as $painter) {
+        $painter->join();
+    }
+    $seconds[] = (hrtime(true) - $start) / 1e9;
+    for ($line = 0; $line < 36; $line++) {
+        echo $picture[$line];
+    }
+    printf("%d thread(s): %.2f seconds\n\n", $threads, end($seconds));
+}
+printf("%.1f times as fast\n", $seconds[0] / $seconds[1]);
+exit;
+?>
+```
+
+Nobody has divided the work. Whoever has finished a line takes the next one from the queue, so nobody waits for a slow neighbour.
+A test runs this file, so it stays true: [`tests/features/readme.phpt`](tests/features/readme.phpt).
+
+## Share objects
+
+Extend `Threaded`, and all threads work with **the same object**. Everything else is copied, so nothing can change behind your back.
 
 ```php
 class Counter extends Threaded {
@@ -27,208 +121,94 @@ foreach ($jobs as $job) {
 echo $counter->n, "\n"; // 8000
 ```
 
-## Requirements and installation
-
-PHP 8.6 with thread safety (`--enable-zts`), 64 bit, macOS or Linux.
-
-```sh
-phpize && ./configure --enable-fhreads && make && make install
-echo 'extension=fhreads' >> php.ini
+```mermaid
+flowchart LR
+    T1["thread 1"] --> O[("Threaded object<br/>exists once")]
+    T2["thread 2"] --> O
+    T3["thread n"] --> O
+    O --> V["strings, arrays, numbers,<br/>ordinary objects: copies"]
 ```
 
-## What is shared?
+Closures, enums and streams travel between threads too. The [guide](docs/guide.md#what-is-shared) says what happens to each kind of value.
 
-**Objects that extend `Threaded` are shared** (also `Thread`, `Worker`, `Volatile`). All threads work with the same object.
-**Everything else is copied** as soon as it is stored in such an object or passed to a thread:
+## Queue and Atomic
 
-| Value | Behaviour |
-|---|---|
-| null, bool, int, float | copy |
-| string, array | copy, cached locally when read |
-| `Threaded` and derived classes | the same object |
-| ordinary object | deep copy with every read; `Threaded` objects in it stay shared. If the reading thread does not know the class, it asks its autoloader first, as `unserialize()` does, and takes the class of the creating thread otherwise. |
-| Closure | the code is transferred; an ordinary `$this` as a copy, if the closure uses it |
-| Enum | the same case |
-| stream, `Socket` | duplicated descriptor |
-| what cannot be copied (PDO, generators …) | `RuntimeException` |
+pthreads has `synchronized()`, `wait()` and `notify()`. They are here, and they work. But most of the time you want one of these:
 
-A thread gets global variables only on request, as copies: `$thread->start(PTHREADS_INHERIT_ALL | PTHREADS_ALLOW_GLOBALS)`.
-A `Threaded` object in one of them is the same in all threads.
+| | `Fhreads\Queue` | `Fhreads\Atomic` |
+|---|---|---|
+| What it is | hands values from thread to thread | a number that all threads can change |
+| Methods | `put()`, `take()`, `close()` | `get()`, `set()`, `add()`, `compareAndSet()` |
+| Instead of | a `Threaded` with `wait()` and `notify()` | `synchronized()` around `$n++` |
+| How much faster | twice to seven times | about three times |
 
-What you have to know:
-
-- `$this->list[] = 1` with a member of type `array` changes a copy only, PHP emits a notice. Read the array, change it and write it
-  back, or use a `Threaded` as list.
-- Single reads and writes are atomic, `$this->n++` is not. Use `synchronized()` for that.
-- Always wait for a condition in a loop inside of `synchronized()`:
+The counter from above needs no lock then:
 
 ```php
-class Mailbox extends Threaded {
-    public $message;
-}
-$box = new Mailbox;
-$sender = new class($box) extends Thread {
-    public function __construct(public Mailbox $box) {}
-    public function run() {
-        $this->box->synchronized(function () {
-            $this->box->message = 'hello';
-            $this->box->notify();
-        });
-    }
-};
-$sender->start();
-$box->synchronized(function () use ($box) {
-    while ($box->message === null) {
-        $box->wait();
-    }
-});
-echo $box->message, "\n"; // hello
-$sender->join();
+$counter = new Fhreads\Atomic;
+$counter->add(); // from any thread
 ```
-
-## Composer in threads
-
-Composer registers its autoloader only once and remembers that in a static variable. A thread inherits the variable, but not the
-registration. So do this in `run()`:
-
-```php
-(require 'vendor/autoload.php')->register();
-```
-
-With pthreads v2 `require` was enough, because objects in static variables were `null` in a thread.
-
-## Classes
-
-`Threaded` (alias `Stackable`), `Volatile`, `Collectable`, `Thread`, `Worker`, `Pool`, `Mutex`, `Cond`
-and the constants `PTHREADS_*`.
-
-## Faster than `synchronized()`: `Fhreads\Queue` and `Fhreads\Atomic`
-
-Two classes that pthreads does not have. For their purpose they are simpler and several times faster than a `Threaded` with
-`synchronized()`, `wait()` and `notify()`. Both are `final`, extend `Threaded` and are therefore shared like any other object.
-
-```php
-class Consumer extends Thread {
-    public function __construct(public Fhreads\Queue $queue, public Fhreads\Atomic $sum) {}
-    public function run() {
-        while (($job = $this->queue->take()) !== null) { // waits; null: closed and empty
-            $this->sum->add($job['n']);
-        }
-    }
-}
-$queue = new Fhreads\Queue(100); // at most 100 elements, 0 = unlimited
-$sum = new Fhreads\Atomic;
-$consumers = [];
-for ($i = 0; $i < 4; $i++) {
-    $consumers[$i] = new Consumer($queue, $sum);
-    $consumers[$i]->start();
-}
-for ($n = 1; $n <= 1000; $n++) {
-    $queue->put(['n' => $n]); // waits as long as the queue is full
-}
-$queue->close(); // what is still in it gets processed
-foreach ($consumers as $consumer) {
-    $consumer->join();
-}
-echo $sum->get(), "\n"; // 500500
-```
-
-| `Fhreads\Queue` | |
-|---|---|
-| `__construct(int $capacity = 0)` | 0 = unlimited |
-| `put(mixed $value, ?int $timeout = null): bool` | Appends and waits as long as there is no room. `false` after the timeout, `RuntimeException` if the queue is closed, also while waiting. `null` is not allowed. |
-| `take(?int $timeout = null): mixed` | Takes the first element and waits as long as there is none. `null` after the timeout, or if the queue is closed and empty. |
-| `close(): void` | Wakes everybody who waits. |
-
-Times are microseconds as with `wait()`, `null` = no limit, 0 = do not wait.
-
-```php
-$id = new Fhreads\Atomic(41);
-echo $id->add(), "\n"; // 42, the new value
-if ($id->compareAndSet(42, 100)) {
-    echo $id->get(), "\n"; // 100
-}
-```
-
-`Fhreads\Atomic` has `get()`, `set(int)`, `add(int $by = 1)` and `compareAndSet(int $expected, int $new)`. An overflow wraps around
-instead of becoming a `float`.
-
-Together with the inherited methods:
-
-- Reading works as always: `count()`, `foreach`, `$queue[$key]`, `clone`, `var_dump()`. The keys have no meaning.
-  A copy has the same elements and the same limit, and is closed if the original is.
-- What would change the content in another way, or lock it, throws an `Error`: writing members and elements, `unset()`, `shift()`,
-  `pop()`, `chunk()`, `merge()`, `lock()`. Only `$queue[0]++` and `$queue[0][] = 1` change a mere copy, as with every
-  `ArrayAccess`, and PHP emits a notice.
-- `synchronized()`, `wait()` and `notify()` work, but have nothing to do with `put()` and `take()`: these do not need the monitor
-  and wake nobody who waits in `wait()`.
-- `kill()` interrupts `put()` and `take()`. An element the thread had just taken is lost with it.
 
 ## Performance
 
-Apple Silicon with 16 cores, OPcache without JIT, median of three runs on 2026-12-28. fhreads and parallel 1.2.16 with PHP 8.6,
-pmmpthread and Swoole 6.3.3 with PHP 8.5, because they do not support 8.6 yet.
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/start-dark.svg">
+  <img alt="Start and join a thread, microseconds: fhreads 6.8, pmmpthread 121, parallel 139, Swoole 159" src="docs/images/start-light.svg">
+</picture>
 
 | | fhreads | with `Queue`/`Atomic` | pmmpthread | parallel | Swoole |
 |---|---:|---:|---:|---:|---:|
-| read a member | 9.7 ns | | 34 ns | 28 ns | 19 ns |
-| read an array of 100 elements, 8 threads | 549 M/s | | 6.5 M/s | – | 2.7 M/s |
-| start and join a thread | 6.8 µs | | 121 µs | 139 µs | 159 µs |
-| element from thread to thread | 307 ns | 41 ns | 672 ns | 171 ns | 190 ns |
-| jobs, 4 producers and 4 consumers | 1.3 M/s | 2.6 M/s | 0.27 M/s | 0.41 M/s | 0.54 M/s |
-| request and response between two threads | 0.64 µs | 0.39 µs | 6.2 µs | 4.8 µs | 5.8 µs |
-| shared counter, 1 thread | 14.7 M/s | 40 M/s | 5.9 M/s | 6.6 M/s | 48 M/s |
-| tasks for one worker | 1.6 M/s | | 0.14 M/s | 2.3 M/s | 2.9 M/s |
+| read a member | **9.7 ns** | | 34 ns | 28 ns | 19 ns |
+| read an array of 100 elements, 8 threads | **549 M/s** | | 6.5 M/s | – | 2.7 M/s |
+| start and join a thread | **6.8 µs** | | 121 µs | 139 µs | 159 µs |
+| element from thread to thread | 307 ns | **41 ns** | 672 ns | 171 ns | 190 ns |
+| jobs, 4 producers and 4 consumers | 1.3 M/s | **2.6 M/s** | 0.27 M/s | 0.41 M/s | 0.54 M/s |
+| request and response between two threads | 0.64 µs | **0.39 µs** | 6.2 µs | 4.8 µs | 5.8 µs |
+| shared counter, 1 thread | 14.7 M/s | 40 M/s | 5.9 M/s | 6.6 M/s | **48 M/s** |
+| tasks for one worker | 1.6 M/s | | 0.14 M/s | 2.3 M/s | **2.9 M/s** |
 
-All measurements: `bench/run.sh`.
+Apple Silicon with 16 cores, OPcache without JIT, median of three runs. fhreads and parallel ran with PHP 8.6, pmmpthread and Swoole with
+PHP 8.5, because they do not support 8.6 yet. In the last two rows others are faster, and that is in the table too.
+[docs/performance.md](docs/performance.md) says how to measure it yourself.
 
-## Differences to pthreads
+## Installation
 
-| Topic | fhreads |
+PHP 8.6 with thread safety (`--enable-zts`, or the Docker images `php:8.6-zts`), 64 bit, Linux or macOS.
+
+```sh
+git clone https://github.com/appserver-io-php/fhreads.git
+cd fhreads
+phpize
+./configure --enable-fhreads
+make
+make install          # then add extension=fhreads to php.ini
+```
+
+If you use Composer, write `(require 'vendor/autoload.php')->register();` in `run()`. [Here is why](docs/guide.md#composer-in-threads).
+
+## Good to know
+
+- **Coming from pthreads?** `Threaded`, `Thread`, `Worker`, `Pool`, `Mutex`, `Cond`, `Volatile` and the constants `PTHREADS_*` are there.
+  [Some details differ](docs/compatibility.md#differences-to-pthreads).
+- **Coming from fhreads 0.2?** This is a new implementation. The functions `fhread_*` and the patches of PHP are gone.
+- **`$object->n++` is not atomic.** Use `Atomic` or `synchronized()`.
+- **`$object->list[] = 1` changes a copy** if `list` is an array, and PHP tells you with a notice.
+- **Made for programs that keep running** on the command line: servers, workers, long computations. PHP-FPM is not tested.
+- **[Known limits](docs/compatibility.md#known-limits)** are written down, including bugs of PHP 8.6.1 that we have met.
+
+## Documentation
+
+| | |
 |---|---|
-| `Threaded::extend()` | Throws a `RuntimeException` unless the class already fits. Classes are immutable today. Declare `extends Threaded` instead. |
-| `private` / `protected` | Have their normal meaning. In v2 they controlled locks. |
-| `foreach` | Iterates over the state at the start of the loop. |
-| Lifetime | A shared object lives as long as it is stored anywhere, also after the end of the thread that created it. |
-| `__destruct` | Runs exactly once, when the last reference in the process disappears. |
-| `kill()` | Cooperative: the thread ends at the next safe point. `wait()`, `join()`, `Cond::wait()`, `sleep()` and `stream_select()` are interrupted; `Mutex::lock()`, waiting for `Threaded::lock()` and blocking reads from sockets are not. |
-| `Mutex` / `Cond` | Invalid handles throw an exception, so does `Cond::destroy()` while somebody waits. |
-| `Socket` of v3 | Not included. Use streams and ext/sockets. |
+| [docs/guide.md](docs/guide.md) | What is shared, Composer, all methods of `Queue` and `Atomic`, settings |
+| [docs/compatibility.md](docs/compatibility.md) | Differences to pthreads, known limits |
+| [docs/performance.md](docs/performance.md) | Measurements |
+| [README.de.md](README.de.md) | All of it in German |
+| [tests/README.md](tests/README.md) | Where the tests come from |
+| [CHANGELOG.md](CHANGELOG.md) | What is new |
 
-## Known limits
-
-- A thread gets static class variables as copies, in the state they had when the class was transferred for the first time.
-- `get_object_vars()` returns `private` and `protected` members of `Threaded` objects from outside, too.
-- `ssl://` streams with active encryption cannot be passed to another thread. A listening `ssl://` socket can: every thread that
-  gets it accepts encrypted connections.
-- `pcntl_fork()`: only the calling thread exists in the child. What another thread had locked at the moment of the `fork()`
-  (a `Threaded` object, an internal lock of OPcache or the JIT) stays locked there. It is best to fork before threads are started.
-- On macOS `set_time_limit()` uses a timer for the whole process. Called in a thread it ends the main script, and already the start
-  of a thread cancels the limit of the main script and a `pcntl_alarm()`.
-- `start()` without `PTHREADS_INHERIT_FUNCTIONS` (also `PTHREADS_INHERIT_CLASSES` alone) transfers no functions. If `run()` then
-  calls a function of the script that was already known at compile time, PHP crashes instead of reporting an error.
-- `putenv()` is not thread-safe in PHP itself.
-- PHP 8.6.1 with the tracing JIT leaks memory when a member changes between number and object. This also affects `__get()` of
-  ordinary classes. For strings and arrays without objects fhreads works around the bug.
-- PHP 8.6.1 with the tracing JIT sometimes forgets the value of a local variable that a loop changes, if an internal method throws
-  an exception in the loop and the same function catches it. This affects `put()` as well as `SplQueue::dequeue()`.
-- `gc_collect_cycles()` cleans up cycles between `Threaded` objects, with many candidates it happens on its own. Cycles through
-  clones that share an array with `Threaded` objects can remain.
-- Whoever meets a lock held for a short time, a thread or an empty queue, keeps checking for some microseconds before sleeping.
-  That is much faster, but costs CPU time under constant contention.
-- Every thread keeps the local copies of up to 16 larger strings and arrays that are read repeatedly, at most 16 MB together or one
-  single larger array. This counts towards the `memory_limit`.
-- If a variable still holds the task when `stack($task)` is called, the worker reliably keeps it for `Worker::collect()` only after
-  `collect()` has been called once. With `stack(new Task)` it always does. That way a program written for v2, which does not know
-  `collect()`, does not pile up finished tasks.
-
-## Settings
-
-| ini | Default | Meaning |
-|---|---|---|
-| `fhreads.thread_cache` | 32 | This many finished threads of the operating system are parked to be used again. |
-
-## Development
+<details>
+<summary>For those who want to change fhreads</summary>
 
 ```sh
 tools/dev.sh debug --all        # build and test: plain, OPcache, JIT
@@ -237,4 +217,10 @@ bench/rivals.sh                 # build parallel and Swoole to compare with
 bench/run.sh                    # benchmarks, only meaningful on a quiet machine
 ```
 
-Origin of the tests: `tests/README.md`.
+The first line of this file hides everything above the picture from the terminal. GitHub does not show it.
+
+</details>
+
+## License
+
+PHP License 3.01, see [LICENSE](LICENSE).

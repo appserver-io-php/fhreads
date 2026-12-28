@@ -96,6 +96,7 @@ for mode in "${modes[@]}"; do
 	failed=0
 	mkdir -p "$dir"
 	cp "$so" "$dir/"; cp -R "$ext/tests" "$dir/tests"
+	export FH_README=$ext/README.md # tests/features/readme.phpt runs it
 	for ((i = 1; i <= repeat; i++)); do
 		echo "=== $kind, $mode$([ "$repeat" -gt 1 ] && echo ", run $i" || true)"
 		(cd "$dir" && TEST_PHP_EXECUTABLE=$php/bin/php NO_INTERACTION=1 "$php/bin/php" -n "$root/php-src/run-tests.php" \
