@@ -23,7 +23,7 @@ jobs:
       options: --shm-size=1g
     steps:
       - uses: actions/checkout@v4
-      - run: docker-php-ext-install -j4 pcntl sockets sysvsem > /dev/null
+      - run: apt-get update > /dev/null && apt-get install -y procps > /dev/null && docker-php-ext-install -j4 pcntl sockets sysvsem > /dev/null
       - run: phpize && ./configure --enable-fhreads && make -j4 && make install && docker-php-ext-enable fhreads
       - run: php --ri fhreads
       - name: tests
