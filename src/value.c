@@ -16,6 +16,10 @@
 
 #if defined(__has_include)
 # if __has_include("ext/sockets/php_sockets.h")
+/* php_config.h only knows a sockets extension that is part of PHP, the header is empty without this. */
+#  ifndef HAVE_SOCKETS
+#   define HAVE_SOCKETS 1
+#  endif
 #  include "ext/sockets/php_sockets.h"
 #  define FH_HAVE_SOCKETS 1
 # endif

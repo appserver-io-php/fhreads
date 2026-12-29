@@ -1,3 +1,13 @@
+# Version 1.0.1
+
+## Bugfixes
+
+* Can be built if `sockets` is installed as a shared extension, as with `docker-php-ext-install sockets`
+
+## Features
+
+* None
+
 # Version 1.0.0
 
 ## Bugfixes
