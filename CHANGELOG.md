@@ -1,3 +1,15 @@
+# Version 1.0.1
+
+## Bugfixes
+
+* Can be built if `sockets` is installed as a shared extension, as with `docker-php-ext-install sockets`
+* The child of a `pcntl_fork()` crashed on Linux when it started a thread, if threads had been running before the fork and PHP
+  contains certain extensions, as the official Docker images do
+
+## Features
+
+* None
+
 # Version 1.0.0
 
 ## Bugfixes

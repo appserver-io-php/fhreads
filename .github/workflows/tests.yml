@@ -1,0 +1,36 @@
+name: tests
+on:
+  push:
+    branches: [master]
+  pull_request:
+  workflow_dispatch:
+jobs:
+  phpt:
+    name: ${{ matrix.cpu }}, ${{ matrix.mode }}
+    strategy:
+      fail-fast: false
+      matrix:
+        cpu: [x86_64, arm64]
+        mode: [default, opcache, jit]
+        include:
+          - { cpu: x86_64, runner: ubuntu-24.04 }
+          - { cpu: arm64, runner: ubuntu-24.04-arm }
+          - { mode: opcache, ini: "-d opcache.enable_cli=1" }
+          - { mode: jit, ini: "-d opcache.enable_cli=1 -d opcache.jit=tracing -d opcache.jit_buffer_size=64M" }
+    runs-on: ${{ matrix.runner }}
+    container:
+      image: php:8.6-zts
+      options: --shm-size=1g
+    steps:
+      - uses: actions/checkout@v4
+      - run: apt-get update > /dev/null && apt-get install -y procps > /dev/null && docker-php-ext-install -j4 pcntl sockets sysvsem > /dev/null
+      - run: phpize && ./configure --enable-fhreads && make -j4 && make install && docker-php-ext-enable fhreads
+      - run: php --ri fhreads
+      - name: tests
+        # "make test" ignores the configuration of PHP, so it needs the paths of the other extensions
+        run: |
+          dir=$(php-config --extension-dir)
+          make test TEST_PHP_ARGS="-q -j4 --show-diff -d extension=$dir/pcntl.so -d extension=$dir/sockets.so -d extension=$dir/sysvsem.so ${{ matrix.ini }}"
+        env:
+          NO_INTERACTION: 1
+          REPORT_EXIT_STATUS: 1

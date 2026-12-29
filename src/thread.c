@@ -90,6 +90,8 @@ typedef struct {
 
 typedef struct _fh_os_thread {
 	struct _fh_os_thread *next;
+	struct _fh_os_thread *known_next, **known_link; /* fh_os_known */
+	pthread_t id;
 	pthread_cond_t cond;
 	atomic_uint events; /* counts changes of the two below */
 	fh_job *job;
@@ -162,6 +164,18 @@ static void fh_thread_execute(fh_job *job);
 /* Held while PHP adds or removes a thread: TSRM has a lock of its own for that, which a
  * fork() at this moment would leave locked in the child for good. */
 static pthread_mutex_t fh_tsrm_lock = PTHREAD_MUTEX_INITIALIZER;
+static fh_os_thread *fh_os_known; /* threads that TSRM has data for, guarded by the lock */
+
+/* A thread that is lost in the child of a fork() stays in the table of TSRM. The next
+ * one with the same id, which is likely, would destroy its data as if it was its own:
+ * extensions then free memory without a memory manager. An entry without an id is not
+ * found anymore. The structure is private, so it is only touched if it looks as expected. */
+static void fh_tsrm_forget(pthread_t id) {
+	struct { void **storage; int count; pthread_t id; } *entry = ts_resource_ex(0, &id);
+	if (entry && pthread_equal(entry->id, id)) {
+		memset(&entry->id, 0, sizeof(entry->id));
+	}
+}
 
 static void *fh_os_thread_main(void *arg) {
 	fh_os_thread *self = arg;
@@ -174,6 +188,13 @@ static void *fh_os_thread_main(void *arg) {
 #endif
 	pthread_mutex_lock(&fh_tsrm_lock);
 	ts_resource(0);
+	self->id = pthread_self();
+	self->known_next = fh_os_known;
+	self->known_link = &fh_os_known;
+	if (fh_os_known) {
+		fh_os_known->known_link = &self->known_next;
+	}
+	fh_os_known = self;
 	pthread_mutex_unlock(&fh_tsrm_lock);
 	ZEND_TSRMLS_CACHE_UPDATE();
 #ifdef ZEND_SIGNALS
@@ -211,6 +232,10 @@ static void *fh_os_thread_main(void *arg) {
 
 	zend_shutdown_strtod(); /* the engine only does this for the main thread */
 	pthread_mutex_lock(&fh_tsrm_lock);
+	*self->known_link = self->known_next;
+	if (self->known_next) {
+		self->known_next->known_link = self->known_link;
+	}
 	ts_free_thread();
 	pthread_mutex_unlock(&fh_tsrm_lock);
 	pthread_cond_destroy(&self->cond);
@@ -393,6 +418,18 @@ static void fh_fork_child(void) {
 		self->interrupt = &EG(vm_interrupt);
 		fh_forked_by = pthread_self();
 		fh_forked_by_thread = true;
+	}
+	fh_os_thread *known = fh_os_known;
+	fh_os_known = NULL;
+	for (fh_os_thread *next; known; known = next) {
+		next = known->known_next;
+		if (pthread_equal(known->id, pthread_self())) {
+			known->known_next = NULL;
+			known->known_link = &fh_os_known;
+			fh_os_known = known;
+		} else {
+			fh_tsrm_forget(known->id);
+		}
 	}
 	fh_object_fork_child();
 	fh_fork_done(FH_FORK_CHILD, lost || self);
