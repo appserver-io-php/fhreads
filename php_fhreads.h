@@ -38,7 +38,7 @@
 # error "fhreads requires a 64-bit platform"
 #endif
 
-#define PHP_FHREADS_VERSION "1.0.1"
+#define PHP_FHREADS_VERSION "1.0.2"
 
 extern zend_module_entry fhreads_module_entry;
 #define phpext_fhreads_ptr &fhreads_module_entry
