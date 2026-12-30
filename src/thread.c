@@ -13,6 +13,9 @@
 #include "zend_virtual_cwd.h"
 
 #include <errno.h>
+#ifdef __GLIBC__
+# include <malloc.h>
+#endif
 #include <signal.h>
 #include <unistd.h>
 
@@ -145,6 +148,7 @@ static pthread_cond_t fh_cache_cond;
 static fh_os_thread *fh_cache_idle;
 static zend_long fh_cache_count, fh_os_threads;
 static bool fh_cache_closed;
+static zend_long fh_cache_trimming; /* parked as well, but not in the list, see fh_os_thread_trim() */
 /* The thread that ended last; the next one to end joins it. Nobody may still be
  * executing our code when the module is unloaded. */
 static pthread_t fh_cache_zombie;
@@ -176,6 +180,48 @@ static void fh_tsrm_forget(pthread_t id) {
 		memset(&entry->id, 0, sizeof(entry->id));
 	}
 }
+
+/*
+ * free() of glibc only gives memory back from the end of a heap, and every thread may get
+ * a heap of its own. What short threads leave behind is free, but stays with the process
+ * for good. So a thread that is parked for a while without a new job returns it, once
+ * after the last thread has ended. Holds fh_cache_lock, but not while it does that.
+ */
+#ifdef __GLIBC__
+# define FH_TRIM_AFTER 1000000 /* microseconds */
+static unsigned fh_ended, fh_trimmed; /* threads so far, guarded by fh_cache_lock */
+
+static void fh_os_thread_trim(fh_os_thread *self) {
+	while (!self->job && !self->quit) {
+		if (fh_cond_wait(&self->cond, &fh_cache_lock, FH_TRIM_AFTER) == ETIMEDOUT) {
+			break;
+		}
+	}
+	if (self->job || self->quit || fh_trimmed == fh_ended) {
+		return;
+	}
+	fh_trimmed = fh_ended;
+	/* A job must not have to wait for this, so it is not in the list meanwhile. */
+	fh_os_thread **link = &fh_cache_idle;
+	while (*link != self) {
+		link = &(*link)->next;
+	}
+	*link = self->next;
+	fh_cache_count--;
+	fh_cache_trimming++;
+	pthread_mutex_unlock(&fh_cache_lock);
+	malloc_trim(0);
+	pthread_mutex_lock(&fh_cache_lock);
+	fh_cache_trimming--;
+	if (fh_cache_closed) {
+		self->quit = true;
+		return;
+	}
+	self->next = fh_cache_idle;
+	fh_cache_idle = self;
+	fh_cache_count++;
+}
+#endif
 
 static void *fh_os_thread_main(void *arg) {
 	fh_os_thread *self = arg;
@@ -214,6 +260,9 @@ static void *fh_os_thread_main(void *arg) {
 
 		pthread_mutex_lock(&fh_cache_lock);
 		self->job = NULL;
+#ifdef __GLIBC__
+		fh_ended++;
+#endif
 		if (!fh_cache_closed && fh_cache_count < limit) {
 			unsigned seen = atomic_load_explicit(&self->events, memory_order_relaxed);
 			self->next = fh_cache_idle;
@@ -222,6 +271,9 @@ static void *fh_os_thread_main(void *arg) {
 			pthread_mutex_unlock(&fh_cache_lock);
 			fh_spin(&self->events, seen);
 			pthread_mutex_lock(&fh_cache_lock);
+#ifdef __GLIBC__
+			fh_os_thread_trim(self);
+#endif
 			while (!self->job && !self->quit) {
 				pthread_cond_wait(&self->cond, &fh_cache_lock);
 			}
@@ -280,7 +332,7 @@ static int fh_os_thread_run(fh_job *job) {
 	pthread_mutex_unlock(&fh_cache_lock);
 
 	t = pecalloc(1, sizeof(*t), 1);
-	pthread_cond_init(&t->cond, NULL);
+	fh_cond_init(&t->cond);
 	t->job = job;
 
 	pthread_t id;
@@ -401,11 +453,11 @@ static void fh_fork_parent(void) {
 static void fh_fork_child(void) {
 	/* Only the calling thread exists in the child. */
 	fh_thread *self = FHG(current);
-	bool lost = fh_os_threads - fh_cache_count > (self ? 1 : 0);
+	bool lost = fh_os_threads - fh_cache_count - fh_cache_trimming > (self ? 1 : 0);
 
 	fh_threads_lost |= lost || self;
 	fh_cache_idle = NULL;
-	fh_cache_count = 0;
+	fh_cache_count = fh_cache_trimming = 0;
 	fh_os_threads = self ? 1 : 0;
 	fh_cache_has_zombie = false;
 	fh_cond_init(&fh_cache_cond);

@@ -132,4 +132,4 @@ Together with the inherited methods:
 
 | ini | Default | Meaning |
 |---|---|---|
-| `fhreads.thread_cache` | 32 | This many finished threads of the operating system are parked to be used again. |
+| `fhreads.thread_cache` | 32 | This many finished threads of the operating system are parked to be used again. On Linux with glibc, a parked thread that gets no work for a second returns the memory that finished threads have left behind to the system. With 0 nobody does that. |

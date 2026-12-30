@@ -1,3 +1,14 @@
+# Version 1.0.2
+
+## Bugfixes
+
+* Memory that finished threads have used goes back to the system on Linux. The C library kept it, so a process that starts many
+  short threads grew over time although nothing used the memory any more
+
+## Features
+
+* None
+
 # Version 1.0.1
 
 ## Bugfixes
